@@ -14,7 +14,7 @@
 </head>
 <body>
 <div class="app">
-<header class="top"><div class="brand"><div class="logo">逐</div><div>逐梦 CareerPath<small>STUDENT CAREER GROWTH</small></div></div><div class="topright"><span class="mode">演示模式 · 本地体验</span><div class="avatar" id="avatar">同</div></div></header>
+<header class="top"><div class="brand"><div class="logo">逐</div><div>逐梦 CareerPath<small>STUDENT CAREER GROWTH</small></div></div><div class="topright"><span class="mode" id="modeLabel">本地体验</span><button class="btn secondary" id="authBtn" onclick="openAuth()">登录 / 注册</button><div class="avatar" id="avatar">同</div></div></header>
 <div class="layout">
 <aside class="side"><div class="side-label">WORKSPACE</div>
 <button class="navbtn active" data-page="home"><span>⌂</span>成长工作台</button>
@@ -48,6 +48,7 @@
 </div>
 <div class="overlay" id="wizard"><div class="modal"><div class="modalhead"><h2>建立你的职业规划</h2><button class="close" onclick="closeModal('wizard')">×</button></div><div class="stepbar"><i class="on"></i><i></i><i></i></div><div id="wizardContent"></div><div class="modal-actions"><button class="btn ghost" id="wizardBack" onclick="wizardMove(-1)">上一步</button><button class="btn" id="wizardNext" onclick="wizardMove(1)">下一步　→</button></div></div></div>
 <div class="overlay" id="taskModal"><div class="modal"><div class="modalhead"><h2>完成当前任务</h2><button class="close" onclick="closeModal('taskModal')">×</button></div><p class="muted">不需要写得完美，真实表达就好。提交后系统会给出下一步建议。</p><div class="field"><label>你的任务成果 / 想法</label><textarea id="taskAnswer" placeholder="例如：我对汽车、新能源和动手维修比较感兴趣，因为……"></textarea></div><div class="field" style="margin-top:13px"><label>目前完成情况</label><select id="taskStatus"><option value="done">已经完成</option><option value="partial">完成了一部分</option><option value="stuck">还没开始 / 不知道怎么做</option></select></div><div class="field" style="margin-top:13px"><label>理解程度</label><select id="taskUnderstand"><option>基本理解，可以继续</option><option>有些地方不太明白</option><option>基本看不懂，需要从头讲</option></select></div><div class="field" style="margin-top:13px"><label>遇到的困难（选填）</label><textarea id="taskProblem" placeholder="告诉我们你卡在哪里"></textarea></div><div style="display:flex;justify-content:flex-end;margin-top:18px"><button class="btn" onclick="submitTask()">提交反馈</button></div></div></div>
+<div class="overlay" id="careerpathAuth"><div class="modal" style="max-width:460px"><div class="modalhead"><h2 id="authTitle">学生登录</h2><button class="close" onclick="closeModal('careerpathAuth')">×</button></div><p class="muted">登录后，你的个人档案、职业规划和任务记录将保存到云端。</p><div class="field" id="authNameWrap" style="display:none"><label>怎么称呼你</label><input id="authName" placeholder="例如：小林"></div><div class="field" style="margin-top:12px"><label>邮箱</label><input id="authEmail" type="email" autocomplete="email" placeholder="name@example.com"></div><div class="field" style="margin-top:12px"><label>密码</label><input id="authPassword" type="password" autocomplete="current-password" placeholder="至少 6 位"></div><div id="authMessage" class="muted" style="margin-top:12px;min-height:20px"></div><div style="display:flex;gap:10px;margin-top:16px"><button class="btn" id="authSubmit" onclick="submitAuth()">登录</button><button class="btn ghost" id="authSwitch" onclick="switchAuthMode()">创建新账号</button></div><button class="btn ghost" id="authLogout" style="display:none;margin-top:10px" onclick="logout()">退出登录</button></div></div>
 <div class="toast" id="toast"></div>
 <script>
 const KEY='careerpath_demo_v1';
@@ -79,5 +80,105 @@ function chooseGoal(g){data.goal=g+'（待验证）';save();toast('已加入你�
 function openTask(){document.getElementById('taskAnswer').value='';document.getElementById('taskProblem').value='';document.getElementById('taskStatus').value='done';document.getElementById('taskUnderstand').selectedIndex=0;document.getElementById('taskModal').classList.add('show')}
 function submitTask(){let answer=document.getElementById('taskAnswer').value.trim(),status=document.getElementById('taskStatus').value,under=document.getElementById('taskUnderstand').value,problem=document.getElementById('taskProblem').value.trim();if(!answer&&status==='done'){toast('请先写下你的任务成果');return}let t=taskBank[Math.min(data.currentTask,5)];let label=status==='done'?'已完成':status==='partial'?'部分完成':'需要帮助';data.records.push({title:t.title,answer:answer||'暂未开始',statusLabel:label,date:new Date().toLocaleDateString('zh-CN'),under,problem});if(status==='done'&&under==='基本理解，可以继续'){data.done.push(t.title);data.currentTask=Math.min(5,data.currentTask+1);closeModal('taskModal');save();toast(data.currentTask===5?'很好！已进入实践验证阶段。':'反馈已记录，下一步任务已解锁');}else{closeModal('taskModal');save();let msg=status==='stuck'||under.includes('看不懂')?'先别急着进入下一步。建议把任务拆成更小的动作，必要时请规划师协助讲解。':'已记录你的进度。先针对困难补充练习，再继续下一步。';alert('任务反馈已记录\n\n'+msg+'\n\n演示版使用规则反馈，不代表真实 AI 评估。');}}
 fillProfile();render();
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const CAREERPATH_SUPABASE_URL = "https://upvjucspjcobqkoxmzli.supabase.co";
+const CAREERPATH_SUPABASE_KEY = "sb_publishable_gRGBm6k6QCiJSULf24bJWA_JC1FPgbq";
+let cpClient = null, cpUser = null, authMode = "login";
+function cpInit(){
+  if(!window.supabase || !window.supabase.createClient){document.getElementById("modeLabel").textContent="本地体验";return;}
+  cpClient=window.supabase.createClient(CAREERPATH_SUPABASE_URL,CAREERPATH_SUPABASE_KEY);
+  cpClient.auth.getSession().then(({data})=>{if(data.session){cpUser=data.session.user;afterLogin();}});
+  cpClient.auth.onAuthStateChange((_event,session)=>{cpUser=session?.user||null;updateAuthUI();});
+}
+function openAuth(){authMode=cpUser?"account":"login";renderAuth();document.getElementById("careerpathAuth").classList.add("show");}
+function switchAuthMode(){authMode=authMode==="login"?"signup":"login";renderAuth();}
+function renderAuth(){
+  const logged=!!cpUser;
+  document.getElementById("authTitle").textContent=logged?"账号信息":(authMode==="login"?"学生登录":"创建学生账号");
+  document.getElementById("authNameWrap").style.display=(!logged&&authMode==="signup")?"block":"none";
+  document.getElementById("authSubmit").style.display=logged?"none":"inline-block";
+  document.getElementById("authSwitch").style.display=logged?"none":"inline-block";
+  document.getElementById("authSwitch").textContent=authMode==="login"?"创建新账号":"已有账号？去登录";
+  document.getElementById("authSubmit").textContent=authMode==="login"?"登录":"注册";
+  document.getElementById("authLogout").style.display=logged?"inline-block":"none";
+  document.getElementById("authMessage").textContent=logged?"已登录："+(cpUser.email||"学生账号"):"";
+}
+async function submitAuth(){
+  if(!cpClient){document.getElementById("authMessage").textContent="连接组件加载失败，请刷新页面后重试。";return;}
+  const email=document.getElementById("authEmail").value.trim(),password=document.getElementById("authPassword").value;
+  const msg=document.getElementById("authMessage");
+  if(!email||password.length<6){msg.textContent="请填写有效邮箱，密码至少 6 位。";return;}
+  msg.textContent="正在处理……";
+  try{
+    if(authMode==="signup"){
+      const display_name=document.getElementById("authName").value.trim()||"同学";
+      const {data,error}=await cpClient.auth.signUp({email,password,options:{data:{display_name}}});
+      if(error)throw error;
+      if(data.session){cpUser=data.user;await afterLogin();msg.textContent="注册成功，已登录。";}
+      else msg.textContent="注册申请已提交。请到邮箱查收验证邮件，验证后再回来登录。";
+    }else{
+      const {data,error}=await cpClient.auth.signInWithPassword({email,password});
+      if(error)throw error;
+      cpUser=data.user;await afterLogin();msg.textContent="登录成功，云端数据已同步。";
+    }
+  }catch(e){msg.textContent="操作未成功："+(e.message||"请稍后重试");}
+}
+function updateAuthUI(){
+  document.getElementById("authBtn").textContent=cpUser?"我的账号":"登录 / 注册";
+  document.getElementById("modeLabel").textContent=cpUser?"云端已连接":"本地体验";
+}
+async function afterLogin(){
+  updateAuthUI();
+  try{
+    const uid=cpUser.id;
+    const {data:p,error:pe}=await cpClient.from("student_profiles").select("*").eq("user_id",uid).maybeSingle();
+    if(pe)throw pe;
+    const {data:plans,error:ple}=await cpClient.from("career_plans").select("*").eq("user_id",uid).order("created_at",{ascending:false}).limit(1);
+    if(ple)throw ple;
+    const {data:rows,error:re}=await cpClient.from("task_records").select("*").eq("user_id",uid).order("created_at",{ascending:true});
+    if(re)throw re;
+    if(p){
+      data.name=p.display_name||"同学";data.grade=p.grade||data.grade;data.school=p.school||"";data.major=p.major||"";data.city=p.city||"";data.gradyear=p.graduation_year||"";data.strength=p.strengths||"";data.challenge=p.challenges||"";data.interest=p.interests||[];
+    }
+    if(plans&&plans[0]){data.goal=plans[0].goal||data.goal;data.note=plans[0].note||"";data.currentTask=plans[0].current_task||0;}
+    if(rows&&rows.length){
+      data.records=rows.map(r=>({cloud_id:r.id,title:r.title,answer:r.answer||"",statusLabel:r.status==="done"?"已完成":r.status==="partial"?"部分完成":"需要帮助",date:new Date(r.created_at).toLocaleDateString("zh-CN"),under:r.understanding||"",problem:r.problem||""}));
+      data.done=[...new Set(rows.filter(r=>r.status==="done").map(r=>r.title))];
+      data.currentTask=Math.max(data.currentTask,Math.min(5,data.done.length));
+    }
+    localStorage.setItem(KEY,JSON.stringify(data));fillProfile();render();
+    if(!p)await syncCloud();
+    document.getElementById("authMessage").textContent="登录成功，云端数据已同步。";
+  }catch(e){document.getElementById("authMessage").textContent="已登录，但读取云端数据失败："+(e.message||"请检查数据库权限");}
+}
+async function syncCloud(){
+  if(!cpClient||!cpUser)return;
+  const uid=cpUser.id;
+  const profile={user_id:uid,display_name:data.name||"同学",grade:data.grade||null,school:data.school||null,major:data.major||null,city:data.city||null,graduation_year:Number(data.gradyear)||null,strengths:data.strength||null,challenges:data.challenge||null,interests:data.interest||[],work_style:data.workStyle||null,weekly_hours:data.weeklyHours||null,updated_at:new Date().toISOString()};
+  const {error:pe}=await cpClient.from("student_profiles").upsert(profile,{onConflict:"user_id"});if(pe)throw pe;
+  const {data:plans,error:le}=await cpClient.from("career_plans").select("id").eq("user_id",uid).order("created_at",{ascending:false}).limit(1);if(le)throw le;
+  const plan={user_id:uid,goal:data.goal||"尚未确定职业方向",note:data.note||null,current_task:Math.min(5,Math.max(0,Number(data.currentTask)||0)),updated_at:new Date().toISOString()};
+  if(plans&&plans[0]){const {error}=await cpClient.from("career_plans").update(plan).eq("id",plans[0].id);if(error)throw error;}
+  else {const {error}=await cpClient.from("career_plans").insert(plan);if(error)throw error;}
+  for(const r of data.records||[]){
+    if(r.cloud_id)continue;
+    const idx=Math.max(0,taskBank.findIndex(t=>t.title===r.title));
+    const status=r.statusLabel==="已完成"?"done":r.statusLabel==="部分完成"?"partial":"stuck";
+    const {data:created,error}=await cpClient.from("task_records").insert({user_id:uid,task_index:idx,title:r.title,answer:r.answer||"",status,understanding:r.under||null,problem:r.problem||null}).select("id").single();
+    if(error)throw error;r.cloud_id=created.id;
+  }
+  localStorage.setItem(KEY,JSON.stringify(data));
+}
+async function logout(){
+  if(cpClient)await cpClient.auth.signOut();cpUser=null;updateAuthUI();closeModal("careerpathAuth");toast("已退出登录，本设备的本地记录仍保留。");
+}
+const oldSave=save;
+save=function(){localStorage.setItem(KEY,JSON.stringify(data));render();if(cpUser)syncCloud().then(()=>toast("已保存到云端")).catch(e=>toast("云端保存失败："+(e.message||"请稍后重试")));};
+const oldSubmitTask=submitTask;
+submitTask=function(){oldSubmitTask();if(cpUser)syncCloud().then(()=>toast("任务记录已同步到云端")).catch(e=>toast("云端同步失败："+(e.message||"请稍后重试")));};
+cpInit();
 </script>
 </body></html>
