@@ -144,13 +144,13 @@ async function afterLogin(){
       data.name=p.display_name||"同学";data.grade=p.grade||data.grade;data.school=p.school||"";data.major=p.major||"";data.city=p.city||"";data.gradyear=p.graduation_year||"";data.strength=p.strengths||"";data.challenge=p.challenges||"";data.interest=p.interests||[];
     }
     if(plans&&plans[0]){data.goal=plans[0].goal||data.goal;data.note=plans[0].note||"";data.currentTask=plans[0].current_task||0;}
-    if(rows&&rows.length){
+    if(rows){
       data.records=rows.map(r=>({cloud_id:r.id,title:r.title,answer:r.answer||"",statusLabel:r.status==="done"?"已完成":r.status==="partial"?"部分完成":"需要帮助",date:new Date(r.created_at).toLocaleDateString("zh-CN"),under:r.understanding||"",problem:r.problem||""}));
       data.done=[...new Set(rows.filter(r=>r.status==="done").map(r=>r.title))];
       data.currentTask=Math.max(data.currentTask,Math.min(5,data.done.length));
     }
     localStorage.setItem(KEY,JSON.stringify(data));fillProfile();render();
-    if(!p)await syncCloud();
+    await syncCloud();
     document.getElementById("authMessage").textContent="登录成功，云端数据已同步。";
   }catch(e){document.getElementById("authMessage").textContent="已登录，但读取云端数据失败："+(e.message||"请检查数据库权限");}
 }
@@ -177,8 +177,6 @@ async function logout(){
 }
 const oldSave=save;
 save=function(){localStorage.setItem(KEY,JSON.stringify(data));render();if(cpUser)syncCloud().then(()=>toast("已保存到云端")).catch(e=>toast("云端保存失败："+(e.message||"请稍后重试")));};
-const oldSubmitTask=submitTask;
-submitTask=function(){oldSubmitTask();if(cpUser)syncCloud().then(()=>toast("任务记录已同步到云端")).catch(e=>toast("云端同步失败："+(e.message||"请稍后重试")));};
 cpInit();
 </script>
 </body></html>
